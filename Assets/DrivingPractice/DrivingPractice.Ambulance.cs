@@ -116,8 +116,7 @@ namespace BCRoot
             {
                 ambPassed = true;
                 EmergencyActive = false;
-                speaker.Stop();
-                speaker.loop = false;
+                FadeOutSiren(); // DrivingPractice.Sound.cs: it drives off into the distance
                 coach.Say("amb_passed");
             }
             return true;

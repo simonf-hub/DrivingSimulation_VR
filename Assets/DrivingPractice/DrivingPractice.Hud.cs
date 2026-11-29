@@ -14,7 +14,7 @@ namespace BCRoot
         static readonly Vector3 HudSpot = new(-.41f, 1.158f, 1.05f);
         const float HudUnit = .0125f; // laid out in "HUD centimetres", drawn 25% larger
 
-        static readonly Color HudWhite = new(.88f, .97f, 1f), HudDim = new(.78f, .86f, .92f, .8f);
+        static readonly Color HudWhite = new(.88f, .97f, 1f), HudDim = new(.86f, .92f, .97f, .95f);
         static readonly Color HudAmber = new(1f, .74f, .18f), HudRed = new(1f, .3f, .25f), HudTarget = new(.95f, .79f, .3f);
 
         TextMeshPro hudSpeed;
@@ -44,7 +44,8 @@ namespace BCRoot
             hudGears = new TextMeshPro[gears.Length];
             for (var i = 0; i < gears.Length; i++)
             {
-                hudGears[i] = HudText(root, "Target " + gears[i], dmBold, 10.5f, new Vector2(9.8f, -3.1f + i * 2f), TextAlignmentOptions.Center, HudDim);
+                // Big enough to read on a small phone (was 10.5 with 2.0 spacing).
+                hudGears[i] = HudText(root, "Target " + gears[i], dmBold, 15f, new Vector2(11f, -4.2f + i * 2.8f), TextAlignmentOptions.Center, HudDim);
                 hudGears[i].text = gears[i].ToString();
                 Shadow(hudGears[i]);
             }
@@ -70,9 +71,9 @@ namespace BCRoot
         {
             var material = text.fontMaterial; // per-text instance
             material.EnableKeyword(ShaderUtilities.Keyword_Underlay);
-            material.SetColor(ShaderUtilities.ID_UnderlayColor, new Color(0f, 0f, 0f, .55f));
-            material.SetFloat(ShaderUtilities.ID_UnderlaySoftness, .6f);
-            material.SetFloat(ShaderUtilities.ID_UnderlayDilate, .4f);
+            material.SetColor(ShaderUtilities.ID_UnderlayColor, new Color(0f, 0f, 0f, .7f));
+            material.SetFloat(ShaderUtilities.ID_UnderlaySoftness, .55f);
+            material.SetFloat(ShaderUtilities.ID_UnderlayDilate, .55f);
         }
 
         // The posted limit where the front bumper is: the road's, or a school/playground zone's while inside it.
@@ -81,7 +82,19 @@ namespace BCRoot
             var spec = PortSpec.Current.Scenario(SpecIdFor(authoredScenario.Kind));
             var front = distance + Nose;
             if (spec.zone != null && spec.zone.limitKmh > 0f && front >= spec.zone.from && front <= spec.zone.to) return spec.zone.limitKmh;
-            return spec.limitKmh;
+            return RoadLimit(front);
+        }
+
+        // The road limit at front-bumper position u (scenario_spec.json engine.speedLimit): this scenario's limit from
+        // its start + startOffset; before that, the previous scenario's limit (chained), or none in the first
+        // scenario's lead-in before startOffsetFirst.
+        float RoadLimit(float front)
+        {
+            var rule = PortSpec.Current.engine.speedLimit;
+            var chained = arrivedLimitKmh >= 0f;
+            if (front >= (chained ? rule.startOffset : rule.startOffsetFirst))
+                return PortSpec.Current.Scenario(SpecIdFor(authoredScenario.Kind)).limitKmh;
+            return chained ? arrivedLimitKmh : float.PositiveInfinity;
         }
 
         void UpdateHud()

@@ -132,13 +132,22 @@ namespace BCRoot
             public float marginSeconds, minClearSpeed;
         }
 
-        [Serializable] internal sealed class SpeedLimitSpec { public float toleranceKmh, graceSeconds; }
+        [Serializable] internal sealed class SpeedLimitSpec { public float toleranceKmh, graceSeconds, startOffset, startOffsetFirst; }
         [Serializable] internal sealed class NudgeSpec { public float stoppedSeconds, quietSeconds, repeatSeconds; }
 
         [Serializable]
         internal sealed class ModesSpec
         {
             public PracticeSpec practice;
+            public FinalTestSpec finalTest;
+        }
+
+        // The driving test (ScenarioLauncher.PlayTest): random scenarios back to back, no coaching, one time limit.
+        [Serializable]
+        internal sealed class FinalTestSpec
+        {
+            public int scenarioCount;
+            public float calmRoadMetres, timeLimitSeconds;
         }
 
         [Serializable]
@@ -199,7 +208,7 @@ namespace BCRoot
             var spec = JsonUtility.FromJson<PortSpec>(asset.text);
             if (spec?.engine?.gearsKmh == null || spec.engine.gearsKmh.Length < 2 || spec.engine.rearEnd == null || spec.engine.look == null ||
                 spec.engine.speedLimit == null || spec.engine.nudgeGo == null || spec.scenarios == null ||
-                spec.modes?.practice?.pauseAndExplain?.pauseKinds == null || spec.modes.practice.pauseAndExplain.noPauseLines == null)
+                spec.modes?.practice?.pauseAndExplain?.pauseKinds == null || spec.modes.finalTest == null || spec.modes.practice.pauseAndExplain.noPauseLines == null)
                 throw new InvalidOperationException($"Resources/{path}.json is missing engine or practice settings.");
             return spec;
         }

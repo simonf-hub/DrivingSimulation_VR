@@ -9,14 +9,25 @@ namespace BCRoot
         [SerializeField] string[] scenarios;
 
         static readonly List<string> session = new();
+        static readonly List<string> allScenes = new(); // every valid scenario, for a new driving test
         static string launcherScene;
         static DrivingPractice stagedScenario;
         static Scene previousScene;
-        static float nextStart; // world z where the next scenario begins: the current one's end
+        static float nextStart; // world z where the next scenario begins: the current one's end plus the gap
+        // "How to drive" (DrivingPractice.Tutorial.cs): opened from the picker's button, not one of the scenarios.
+        const string TutorialScene = "Assets/Scenes/Tutorial.unity";
+
+        // Calm road between chained scenarios: about 5 s at 50 km/h in practice, so one scenario's last words don't run
+        // into the next; the driving test's own (scenario_spec.json modes.finalTest.calmRoadMetres, about 8 s).
+        const float PracticeGapMetres = 70f;
+        static float GapMetres => IsTest ? PortSpec.Current.modes.finalTest.calmRoadMetres : PracticeGapMetres;
 
         internal static int CompletedCount { get; private set; }
         internal static int ScenarioCount => session.Count;
         internal static bool HasRemaining => CompletedCount < ScenarioCount;
+        // The driving test: no coaching, a failed scenario is retried on its own, one time limit for the whole test.
+        internal static bool IsTest { get; private set; }
+        internal static float TestSecondsLeft { get; set; }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetSession()
@@ -26,10 +37,14 @@ namespace BCRoot
             previousScene = default;
             nextStart = 0f;
             session.Clear();
+            allScenes.Clear();
             CompletedCount = 0;
+            IsTest = false;
             launcherScene = null;
         }
 
+        // Lists the valid scenario scenes, then shows the scenario picker (ScenarioPicker.cs): one scenario, or the
+        // driving test. In a headset (no screen menu) all of them start at once, in a random order, as before.
         void Start()
         {
             ResetSession();
@@ -39,27 +54,77 @@ namespace BCRoot
                 return;
             }
 
+            var valid = new List<string>();
             foreach (var scene in scenarios)
             {
-                if (session.Contains(scene)) continue;
+                if (valid.Contains(scene)) continue;
                 if (SceneUtility.GetBuildIndexByScenePath(scene) < 0 || scene == gameObject.scene.path)
                 {
                     Debug.LogError($"Assign an enabled scenario scene. Invalid path: '{scene}'.", this);
-                    ResetSession();
                     return;
                 }
-
-                session.Add(scene);
-            }
-
-            for (var i = session.Count - 1; i > 0; i--)
-            {
-                var j = Random.Range(0, i + 1);
-                (session[i], session[j]) = (session[j], session[i]);
+                valid.Add(scene);
             }
 
             launcherScene = gameObject.scene.path;
+            allScenes.AddRange(valid);
+            if (UnityEngine.XR.XRSettings.isDeviceActive)
+            {
+                Play(Shuffled(valid));
+                return;
+            }
+            var tutorial = SceneUtility.GetBuildIndexByScenePath(TutorialScene) >= 0 ? () => Play(new[] { TutorialScene }) : (System.Action)null;
+            if (tutorial == null) Debug.LogWarning($"Add {TutorialScene} to Build Settings for the picker's How to drive button.", this);
+            gameObject.AddComponent<ScenarioPicker>().Show(valid, scenes => Play(scenes), PlayTest, tutorial);
+        }
+
+        // Starts a session of these scenes, in this order (one scene: a single practice scenario).
+        static void Play(IReadOnlyList<string> scenes, bool test = false)
+        {
+            SceneManager.sceneLoaded -= StageLoadedScenario; // a next scene still loading for the old session isn't staged into this one
+            session.Clear();
+            session.AddRange(scenes);
+            IsTest = test;
+            TestSecondsLeft = test ? PortSpec.Current.modes.finalTest.timeLimitSeconds : 0f;
+            CompletedCount = 0;
+            stagedScenario = null;
+            previousScene = default;
+            nextStart = 0f;
             SceneManager.LoadSceneAsync(session[0], LoadSceneMode.Single);
+        }
+
+        // The driving test: scenarioCount different scenarios, picked at random.
+        static void PlayTest()
+        {
+            var order = Shuffled(allScenes);
+            var count = Mathf.Clamp(PortSpec.Current.modes.finalTest.scenarioCount, 1, order.Count);
+            Play(order.GetRange(0, count), true);
+        }
+
+        static List<string> Shuffled(List<string> scenes)
+        {
+            var order = new List<string>(scenes);
+            for (var i = order.Count - 1; i > 0; i--)
+            {
+                var j = Random.Range(0, i + 1);
+                (order[i], order[j]) = (order[j], order[i]);
+            }
+            return order;
+        }
+
+        // From the scenario picker (launcher scene known), as opposed to a scenario scene opened on its own.
+        internal static bool HasPicker => launcherScene != null;
+
+        internal static void ShowPicker()
+        {
+            if (launcherScene != null) SceneManager.LoadSceneAsync(launcherScene, LoadSceneMode.Single);
+        }
+
+        // The picked scenario again, or a new driving test (newly picked scenarios).
+        internal static void Replay()
+        {
+            if (IsTest && allScenes.Count > 0) PlayTest();
+            else if (session.Count > 0) Play(new List<string>(session));
         }
 
         internal static bool IsCurrentScenario(string path) =>
@@ -71,7 +136,7 @@ namespace BCRoot
         internal static void PreloadFollowing(DrivingPractice current)
         {
             if (!HasFollowingScenario(current.gameObject.scene.path)) return;
-            nextStart = current.WorldEnd;
+            nextStart = current.WorldEnd + GapMetres;
             SceneManager.sceneLoaded += StageLoadedScenario;
             SceneManager.LoadSceneAsync(session[CompletedCount + 1], LoadSceneMode.Additive);
         }
@@ -85,7 +150,7 @@ namespace BCRoot
             foreach (var root in scene.GetRootGameObjects())
             {
                 if (!root.TryGetComponent<DrivingPractice>(out var next)) continue;
-                next.StageForSession(nextStart);
+                next.StageForSession(nextStart, GapMetres);
                 stagedScenario = next;
                 return;
             }
@@ -116,10 +181,5 @@ namespace BCRoot
             return true;
         }
 
-        internal static void RestartSession()
-        {
-            if (launcherScene != null)
-                SceneManager.LoadSceneAsync(launcherScene, LoadSceneMode.Single);
-        }
     }
 }
