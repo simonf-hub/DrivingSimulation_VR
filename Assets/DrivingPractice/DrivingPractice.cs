@@ -325,6 +325,11 @@ namespace BCRoot
 
             if (result != null)
             {
+                if (testResults) // the driving test's summary takes its own taps (Unity UI buttons)
+                {
+                    ShowResult();
+                    return;
+                }
                 if (resultBackArea is { } backArea && mobileControls.PressedThisFrame(out var tap) && backArea.Contains(tap))
                 {
                     enabled = false;
@@ -518,6 +523,7 @@ namespace BCRoot
         void Fail(string code, string lineId, string side = null, int? metres = null)
         {
             resultLine = coach.Fail(code, lineId, side, metres);
+            if (code != "time_up") ScenarioLauncher.RecordMistake(gameObject.scene.path, lineId); // driving test results
             End($"{resultLine.Caption}\n{resultLine.Text}");
         }
 
@@ -666,6 +672,7 @@ namespace BCRoot
             speed = 0f;
 
             completedSessionScenario = finished && ScenarioLauncher.TryCompleteFinalScenario(gameObject.scene.path);
+            if (ScenarioLauncher.IsTest && (completedSessionScenario || timeUp)) ShowTestResults(); // DrivingPractice.Results.cs
         }
 
         // On a phone the result card shows this (DrivingPractice.Cards.cs); the dashboard text is the headset fallback.

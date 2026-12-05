@@ -16,7 +16,7 @@ namespace BCRoot
     //   tapping one drives just that scenario. Its result card leads back here (Scenarios).
     // - The coaching style (BeaverCoach.CoachStyle), chosen here before driving; the in-drive Coach menu still changes it.
     // - "How to drive" beside the title: the controls warm-up (DrivingPractice.Tutorial.cs), whenever the player wants it.
-    // - "Driving test" (ScenarioLauncher.PlayTest): random scenarios back to back, no coaching, a time limit.
+    // - "Final driving test" (ScenarioLauncher.PlayTest): random scenarios back to back, no coaching, a time limit.
     // - Every choice first opens a short "ready" card (as in the prototype) with Back and Start, so a stray tap doesn't
     //   start a drive.
     public sealed class ScenarioPicker : MonoBehaviour
@@ -33,7 +33,15 @@ namespace BCRoot
             ("Expressway", "Highway", "Keep a safe distance from the car ahead."),
             ("HiddenCrossing", "Parked truck", "Someone may step out from behind it."),
         };
-        static string TestAbout => $"{PortSpec.Current.modes.finalTest.scenarioCount} scenarios in a row, with a short calm stretch between them. No hints this time. If something goes wrong, you only redo that scenario.";
+        // A scenario's player-facing name (as on its card), from its scene path; the file name if it has no card.
+        internal static string NameFor(string scenePath)
+        {
+            var scene = Path.GetFileNameWithoutExtension(scenePath);
+            foreach (var card in Cards) if (card.scene == scene) return card.name;
+            return scene;
+        }
+
+        static string TestAbout => $"{PortSpec.Current.modes.finalTest.scenarioCount} scenarios, no guidance. If you get one wrong, you redo that scenario.";
         const string TutorialAbout = "The car steers itself. You control the speed with the two buttons on the right, and you look around by turning your phone or swiping.";
 
         static readonly Color Background = new(.91f, .95f, .99f), CardFill = new(.84f, .9f, .97f), CardEdge = new(.67f, .77f, .89f);
@@ -48,7 +56,10 @@ namespace BCRoot
         Texture2D roundedTexture;
         TextMeshProUGUI title, styleBlurb;
         RectTransform testButtonRect, howButton;
-        readonly List<(Image fill, TextMeshProUGUI label, BeaverCoach.Style style)> styleButtons = new();
+        readonly List<(Image fill, TextMeshProUGUI label, RawImage icon, BeaverCoach.Style style)> styleButtons = new();
+        // Coaching style icons (Resources/Icons, white, tinted like the label): pause, speech bubble, speaker.
+        static readonly string[] StyleIcons = { "StepByStep", "TalkMeThrough", "VoiceOnly" };
+        const float PillFontSize = 23f;
         readonly List<(RectTransform card, RectTransform art, TextMeshProUGUI number, TextMeshProUGUI label)> cards = new();
         Vector2 laidOutFor, laidOutSize;
         // The ready card: dims the menu; Back (or a tap outside) closes it, Start goes.
@@ -102,14 +113,18 @@ namespace BCRoot
             {
                 var pill = Box(content, "Style " + style, PillPale, true);
                 pill.pixelsPerUnitMultiplier = .5f; // fully round ends
-                var label = Text(pill.rectTransform, BeaverCoach.StyleName(style), dmBold, 23f, Navy, TextAlignmentOptions.Center);
-                Stretch(label.rectTransform);
+                var label = Text(pill.rectTransform, BeaverCoach.StyleName(style), dmBold, PillFontSize, Navy, TextAlignmentOptions.MidlineLeft);
+                label.textWrappingMode = TextWrappingModes.NoWrap;
+                var icon = new GameObject("Icon", typeof(RawImage)).GetComponent<RawImage>();
+                icon.transform.SetParent(pill.rectTransform, false);
+                icon.texture = Resources.Load<Texture2D>("Icons/" + StyleIcons[(int)style]);
+                icon.raycastTarget = false;
                 pill.gameObject.AddComponent<Button>().onClick.AddListener(() =>
                 {
                     BeaverCoach.CoachStyle = style;
                     RefreshStyles();
                 });
-                styleButtons.Add((pill, label, style));
+                styleButtons.Add((pill, label, icon, style));
             }
             styleBlurb = Text(content, "", dmRegular, 19f, Muted, TextAlignmentOptions.Left);
             styleBlurb.textWrappingMode = TextWrappingModes.NoWrap;
@@ -150,11 +165,12 @@ namespace BCRoot
                 cards.Add((edge.rectTransform, art, number, label));
             }
 
-            var testButton = Box(content, "Driving test", Blue, true);
+            var testButton = Box(content, "Final driving test", Blue, true);
             testButtonRect = testButton.rectTransform;
-            var testLabel = Text(testButtonRect, "Driving test", fredoka, 34f, Color.white, TextAlignmentOptions.Center);
+            // Named as the last step, so it doesn't read as a "confirm" button for the cards.
+            var testLabel = Text(testButtonRect, "Final driving test", fredoka, 34f, Color.white, TextAlignmentOptions.Center);
             Stretch(testLabel.rectTransform);
-            testButton.gameObject.AddComponent<Button>().onClick.AddListener(() => Ready("Driving test", TestAbout, null, false, playTest));
+            testButton.gameObject.AddComponent<Button>().onClick.AddListener(() => Ready("Final driving test", TestAbout, null, false, playTest));
 
             // How to drive: an outlined pill (not filled like the style choices), so it reads as a link, not a setting.
             if (playTutorial != null)
@@ -226,6 +242,7 @@ namespace BCRoot
                 for (var i = 0; i < styleButtons.Count; i++)
                 {
                     At(styleButtons[i].fill.rectTransform, x, 124f, widths[i], 60f);
+                    PlacePillContents(i, widths[i], 60f);
                     x += widths[i] + gap;
                 }
                 At(styleBlurb.rectTransform, Margin + 4f, 194f, width, 28f);
@@ -243,6 +260,7 @@ namespace BCRoot
                 {
                     x -= widths[i];
                     At(styleButtons[i].fill.rectTransform, x, 31f, widths[i], 52f); // level with the title
+                    PlacePillContents(i, widths[i], 52f);
                     if (i == 1) middle = x + widths[i] / 2f;
                     x -= 10f;
                 }
@@ -413,13 +431,32 @@ namespace BCRoot
             PlaceReadyCard(); // the hint's length can change the card's height
         }
 
+        // Icon then name, centred together in the pill; the name shrinks a little if the pair doesn't fit.
+        void PlacePillContents(int i, float width, float height)
+        {
+            var (_, label, icon, _) = styleButtons[i];
+            const float pad = 14f, gap = 8f;
+            var iconSize = Mathf.Round(height * .46f);
+            label.fontSize = PillFontSize;
+            var textWidth = label.GetPreferredValues(label.text).x;
+            var room = width - pad * 2f - iconSize - gap;
+            if (textWidth > room)
+            {
+                label.fontSize = PillFontSize * room / textWidth;
+                textWidth = room;
+            }
+            var x = (width - (iconSize + gap + textWidth)) / 2f;
+            At(icon.rectTransform, x, (height - iconSize) / 2f, iconSize, iconSize);
+            At(label.rectTransform, x + iconSize + gap, 0f, textWidth + 2f, height);
+        }
+
         void RefreshStyles()
         {
-            foreach (var (fill, label, style) in styleButtons)
+            foreach (var (fill, label, icon, style) in styleButtons)
             {
                 var on = style == BeaverCoach.CoachStyle;
                 fill.color = on ? Blue : PillPale;
-                label.color = on ? Color.white : Navy;
+                label.color = icon.color = on ? Color.white : Navy;
             }
             styleBlurb.text = BeaverCoach.StyleBlurb(BeaverCoach.CoachStyle);
         }

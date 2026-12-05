@@ -257,7 +257,7 @@ namespace BCRoot
 
             // Result card (after a fail or a pass) or the pause card.
             string title = null, body = null, hint = null, kind = null, button = null;
-            if (result != null)
+            if (result != null && !testResults) // the driving test's end shows its summary instead
             {
                 if (resultLine != null)
                     (title, body, kind, button) = (resultLine.Caption, resultLine.Text, "fail", timeUp ? "New test" : "Retry");

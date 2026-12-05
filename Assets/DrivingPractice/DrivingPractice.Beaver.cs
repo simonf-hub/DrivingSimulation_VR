@@ -48,6 +48,7 @@ namespace BCRoot
             beaver.localScale = beaverBaseScale;
             beaver.localRotation = Quaternion.Euler(0f, BeaverTurn, 0f);
             beaver.localPosition = BeaverSeat;
+            CreateSeatbelt(); // DrivingPractice.Seatbelt.cs, from the rest pose before any clip plays
 
             // The nod plays from code (no Animator Controller asset): paused on its first frame (the rest pose) until a line starts.
             if (clip)
@@ -124,6 +125,7 @@ namespace BCRoot
 
         void DestroyBeaver()
         {
+            DestroySeatbelt();
             if (nodGraph.IsValid()) nodGraph.Destroy();
             if (portraitCamera) portraitCamera.targetTexture = null;
             if (!portraitTexture) return;

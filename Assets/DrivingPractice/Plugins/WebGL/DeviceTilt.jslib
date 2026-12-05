@@ -141,6 +141,25 @@ mergeInto(LibraryManager.library, {
     window.bcNeedLandscape = need;
     if (window.bcScreenRefresh) window.bcScreenRefresh();
   },
+  // Opens url in a new tab on the release of the current tap (WebScreen.OpenLink, called on the press): browsers
+  // block new tabs outside a tap. Gives up after 1.5 s so a stray later tap never opens it.
+  DeviceTiltOpenOnRelease: function (urlPtr) {
+    var url = UTF8ToString(urlPtr), done = false, timer = 0;
+    function cleanup() {
+      done = true;
+      clearTimeout(timer);
+      document.removeEventListener('pointerup', open, true);
+      document.removeEventListener('touchend', open, true);
+    }
+    function open() {
+      if (done) return;
+      cleanup();
+      window.open(url, '_blank', 'noopener');
+    }
+    document.addEventListener('pointerup', open, true);
+    document.addEventListener('touchend', open, true);
+    timer = setTimeout(cleanup, 1500);
+  },
   DeviceTiltHasData: function () { var t = window.bcTilt; return t && (t.hasO || t.hasM) ? 1 : 0; },
   DeviceTiltHeading: function () { var t = window.bcTilt; return !t ? 0 : t.hasO ? t.oHeading : t.heading; },
   // Degrees the phone's back (the "camera") points above the horizon: 0 with the phone held upright.

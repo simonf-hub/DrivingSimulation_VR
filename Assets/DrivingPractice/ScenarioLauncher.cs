@@ -28,6 +28,11 @@ namespace BCRoot
         // The driving test: no coaching, a failed scenario is retried on its own, one time limit for the whole test.
         internal static bool IsTest { get; private set; }
         internal static float TestSecondsLeft { get; set; }
+        // The driving test's record, one list per scenario in session order: the beaver mistake lines (ids) said there.
+        // A scenario before CompletedCount was passed; its tries are its mistakes plus one. Read by the results summary.
+        static readonly List<List<string>> testMistakes = new();
+        internal static IReadOnlyList<string> SessionScenes => session;
+        internal static IReadOnlyList<string> MistakesIn(int index) => index < testMistakes.Count ? testMistakes[index] : new List<string>();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetSession()
@@ -37,6 +42,7 @@ namespace BCRoot
             previousScene = default;
             nextStart = 0f;
             session.Clear();
+            testMistakes.Clear();
             allScenes.Clear();
             CompletedCount = 0;
             IsTest = false;
@@ -84,6 +90,8 @@ namespace BCRoot
             SceneManager.sceneLoaded -= StageLoadedScenario; // a next scene still loading for the old session isn't staged into this one
             session.Clear();
             session.AddRange(scenes);
+            testMistakes.Clear();
+            foreach (var _ in scenes) testMistakes.Add(new List<string>());
             IsTest = test;
             TestSecondsLeft = test ? PortSpec.Current.modes.finalTest.timeLimitSeconds : 0f;
             CompletedCount = 0;
@@ -118,6 +126,15 @@ namespace BCRoot
         internal static void ShowPicker()
         {
             if (launcherScene != null) SceneManager.LoadSceneAsync(launcherScene, LoadSceneMode.Single);
+        }
+
+        // One scenario on its own, as a practice drive (the results summary's Practise button).
+        internal static void PlayScenario(string scene) => Play(new[] { scene });
+
+        // A mistake in the scenario being driven (the beaver's mistake line), for the driving test's results summary.
+        internal static void RecordMistake(string scenePath, string lineId)
+        {
+            if (IsTest && IsCurrentScenario(scenePath)) testMistakes[CompletedCount].Add(lineId);
         }
 
         // The picked scenario again, or a new driving test (newly picked scenarios).

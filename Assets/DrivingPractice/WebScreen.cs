@@ -16,12 +16,20 @@ namespace BCRoot
         [System.Runtime.InteropServices.DllImport("__Internal")] static extern void DeviceTiltStart();
         [System.Runtime.InteropServices.DllImport("__Internal")] static extern void DeviceTiltNeedLandscape(int need);
 
+        [System.Runtime.InteropServices.DllImport("__Internal")] static extern void DeviceTiltOpenOnRelease(string url);
+
         internal static void NeedLandscape(bool need)
         {
             DeviceTiltStart(); // once: motion permission and fullscreen on the first tap
             DeviceTiltNeedLandscape(need ? 1 : 0);
         }
+
+        // Opens a web page in a new tab. Browsers only allow that during a tap, and Unity sees the tap a moment after
+        // it, so this is called on the press and the page opens on the release (LinkButton).
+        internal static void OpenLink(string url) => DeviceTiltOpenOnRelease(url);
 #else
+        internal static void OpenLink(string url) => Application.OpenURL(url);
+
         internal static void NeedLandscape(bool need)
         {
             if (Application.isMobilePlatform) Screen.orientation = need ? ScreenOrientation.LandscapeLeft : ScreenOrientation.AutoRotation;
