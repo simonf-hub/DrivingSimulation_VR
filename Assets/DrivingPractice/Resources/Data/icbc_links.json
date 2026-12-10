@@ -1,0 +1,50 @@
+{
+  "_about": "Official ICBC references for the driving test results summary (IcbcLinks.cs). Links are the Learn to Drive Smart chapter PDFs; pages are the printed page numbers in the guide. Collected by the team; checkedOn is the date every link was last opened and checked. When ICBC moves a page, update the url here and rebuild.",
+  "guide": "ICBC Learn to Drive Smart",
+  "checkedOn": "2026-11-30",
+  "topics": [
+    { "id": "speed_limits", "title": "Speed limits and speed signs", "chapter": "Chapter 3", "pages": "page 30", "url": "https://www.icbc.com/assets/en/7CsgGUXEIxCwW8xQrqyoLu/drivers3.pdf#page=2" },
+    { "id": "braking", "title": "Smooth braking and the space behind you", "chapter": "Chapter 5", "pages": "pages 69 and 74", "url": "https://www.icbc.com/assets/en/4y4ZwCc9FaBYZTxC5LVmue/drivers5.pdf#page=11" },
+    { "id": "stop_signs", "title": "Stop signs and right-of-way at intersections", "chapter": "Chapter 4", "pages": "pages 42 and 45-46", "url": "https://www.icbc.com/assets/en/DhxStHw3HmhFhbL8v150h/drivers4.pdf#page=2" },
+    { "id": "flashing_red", "title": "Flashing red lights", "chapter": "Chapter 4", "pages": "page 45", "url": "https://www.icbc.com/assets/en/DhxStHw3HmhFhbL8v150h/drivers4.pdf#page=5" },
+    { "id": "pedestrians", "title": "Pedestrians and hidden hazards near parked vehicles", "chapter": "Chapter 6", "pages": "pages 83-84", "url": "https://www.icbc.com/assets/en/2nzdWqYvb055vGu78wiXoN/drivers6.pdf#page=3" },
+    { "id": "school_zones", "title": "School zones", "chapter": "Chapter 3", "pages": "page 31", "url": "https://www.icbc.com/assets/en/7CsgGUXEIxCwW8xQrqyoLu/drivers3.pdf#page=3" },
+    { "id": "playground_zones", "title": "Playground zones and children near the road", "chapter": "Chapter 3", "pages": "page 31", "url": "https://www.icbc.com/assets/en/7CsgGUXEIxCwW8xQrqyoLu/drivers3.pdf#page=3" },
+    { "id": "following_distance", "title": "Following distance", "chapter": "Chapter 5", "pages": "pages 73-74", "url": "https://www.icbc.com/assets/en/4y4ZwCc9FaBYZTxC5LVmue/drivers5.pdf#page=15" },
+    { "id": "emergency_vehicles", "title": "Emergency vehicles", "chapter": "Chapter 6", "pages": "pages 93-94", "url": "https://www.icbc.com/assets/en/2nzdWqYvb055vGu78wiXoN/drivers6.pdf#page=13" },
+    { "id": "school_buses", "title": "School buses with flashing red lights", "chapter": "Chapter 6", "pages": "page 92", "url": "https://www.icbc.com/assets/en/2nzdWqYvb055vGu78wiXoN/drivers6.pdf#page=12" }
+  ],
+  "_scenarios": "Each scenario's own topic (scene name), linked when the player made no mistake there.",
+  "scenarios": [
+    { "scene": "StopSign", "topic": "stop_signs" },
+    { "scene": "FlashingRed", "topic": "flashing_red" },
+    { "scene": "SchoolZone", "topic": "school_zones" },
+    { "scene": "Playground", "topic": "playground_zones" },
+    { "scene": "Ambulance", "topic": "emergency_vehicles" },
+    { "scene": "SchoolBus", "topic": "school_buses" },
+    { "scene": "Expressway", "topic": "following_distance" },
+    { "scene": "HiddenCrossing", "topic": "pedestrians" }
+  ],
+  "_lines": "Each beaver mistake line (beaver_lines.json id) and its topic. label, when set, replaces the line's caption in the summary: rear_ended (wording approved by the client) and stop_fail_traffic (its caption names a side).",
+  "lines": [
+    { "line": "speeding", "topic": "speed_limits" },
+    { "line": "rear_ended", "topic": "braking", "label": "Braking suddenly" },
+    { "line": "stop_fail_rolled", "topic": "stop_signs" },
+    { "line": "stop_fail_traffic", "topic": "stop_signs", "label": "Cross traffic too close" },
+    { "line": "stop_fail_hit", "topic": "stop_signs" },
+    { "line": "fr_fail_rolled", "topic": "flashing_red" },
+    { "line": "ped_fail_hit", "topic": "pedestrians" },
+    { "line": "ped_fail_late", "topic": "pedestrians" },
+    { "line": "ped_fail_dog", "topic": "pedestrians" },
+    { "line": "school_fail_speed", "topic": "school_zones" },
+    { "line": "pg_fail_speed", "topic": "playground_zones" },
+    { "line": "pg_fail_child", "topic": "playground_zones" },
+    { "line": "lead_fail_hit", "topic": "following_distance" },
+    { "line": "lead_fail_close", "topic": "following_distance" },
+    { "line": "amb_fail_moved", "topic": "emergency_vehicles" },
+    { "line": "amb_fail_nopull", "topic": "emergency_vehicles" },
+    { "line": "amb_fail_blocked", "topic": "emergency_vehicles" },
+    { "line": "amb_fail_notstopped", "topic": "emergency_vehicles" },
+    { "line": "bus_fail", "topic": "school_buses" }
+  ]
+}

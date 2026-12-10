@@ -72,13 +72,16 @@ namespace BCRoot
             part.AddComponent<MeshRenderer>().sharedMaterial = material;
         }
 
-        // The two cameras take turns, so the pair costs about one camera per frame.
+        // The two cameras take turns, so the pair costs about one camera per frame. On phones (DrivingPractice.Quality.cs)
+        // the rear-view mirror joins the rotation: one mirror camera per frame in all.
         void UpdateSideMirrors()
         {
             if (!sideMirrorCameras[0]) return;
-            sideMirrorTurn ^= 1;
+            var count = LowPower && mirrorCamera ? 3 : 2;
+            sideMirrorTurn = (sideMirrorTurn + 1) % count;
             sideMirrorCameras[0].enabled = sideMirrorTurn == 0;
             sideMirrorCameras[1].enabled = sideMirrorTurn == 1;
+            if (count == 3) mirrorCamera.enabled = sideMirrorTurn == 2;
         }
 
         void DestroySideMirrors()

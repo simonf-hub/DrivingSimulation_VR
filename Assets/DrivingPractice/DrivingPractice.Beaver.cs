@@ -7,8 +7,9 @@ namespace BCRoot
 {
     // The beaver rides in the passenger seat (as promised to the client). From the driver's seat it is about 99 degrees
     // to the right, past the 80-degree look limit, so a small camera films its face for a live portrait on the cards
-    // and captions (DrivingPractice.Cards.cs). Each time it starts a line it plays the artist's nod clip.
-    // shortcut: one clip only (nod), no blink or mouth; add them when the artist sends more clips (see Art/PLACEHOLDER_ART.md).
+    // and captions (DrivingPractice.Cards.cs). Each time it starts a line it plays one of the artist's clips: a head shake
+    // for a fail line (Resources/Beaver/Beaver_ShakingHead, same rig), a nod for everything else.
+    // shortcut: nod and shake only, no blink or mouth; add them when the artist sends more clips (see Art/PLACEHOLDER_ART.md).
     public sealed partial class DrivingPractice
     {
         // Sitting on the passenger seat (player sedan model, car-local metres: cushion top y .70, backrest front z .36),
@@ -23,7 +24,8 @@ namespace BCRoot
         Camera portraitCamera;
         RenderTexture portraitTexture;
         PlayableGraph nodGraph;
-        AnimationClipPlayable nod;
+        AnimationClipPlayable nod, shake, gesture; // gesture: whichever of the two is playing or last played
+        AnimationPlayableOutput gestureOutput;
         float nodLength;
         int nodLines;
 
@@ -46,6 +48,7 @@ namespace BCRoot
             beaver.localScale = beaverBaseScale;
             beaver.localRotation = Quaternion.Euler(0f, BeaverTurn, 0f);
             beaver.localPosition = BeaverSeat;
+            CreateSeatbelt(); // DrivingPractice.Seatbelt.cs, from the rest pose before any clip plays
 
             // The nod plays from code (no Animator Controller asset): paused on its first frame (the rest pose) until a line starts.
             if (clip)
@@ -55,9 +58,19 @@ namespace BCRoot
                 nodGraph = PlayableGraph.Create("Beaver nod");
                 nodGraph.SetTimeUpdateMode(DirectorUpdateMode.UnscaledGameTime); // nods while a card pauses the drive
                 nod = AnimationClipPlayable.Create(nodGraph, clip);
-                AnimationPlayableOutput.Create(nodGraph, "Nod", animator).SetSourcePlayable(nod);
+                gestureOutput = AnimationPlayableOutput.Create(nodGraph, "Gesture", animator);
+                gestureOutput.SetSourcePlayable(nod);
+                gesture = nod;
                 nod.Pause();
                 nodLength = clip.length;
+                AnimationClip shakeClip = null;
+                foreach (var c in Resources.LoadAll<AnimationClip>("Beaver/Beaver_ShakingHead"))
+                    if (!c.name.StartsWith("__preview")) shakeClip = c;
+                if (shakeClip)
+                {
+                    shake = AnimationClipPlayable.Create(nodGraph, shakeClip);
+                    shake.Pause();
+                }
                 nodGraph.Play();
             }
 
@@ -85,19 +98,23 @@ namespace BCRoot
             if (!beaver) return;
             portraitCamera.enabled = showPortrait && !usingHeadset;
 
-            // Nod once as each voiced line starts (not on chimes); back to the rest pose when the clip ends.
+            // As each voiced line starts (not on chimes): shake the head for a fail, nod otherwise; back to the rest pose
+            // when the clip ends.
             var lines = coach.LinesStarted;
             if (nodGraph.IsValid())
             {
                 if (lines != nodLines)
                 {
-                    nod.SetTime(0d);
-                    nod.Play();
+                    gesture.Pause();
+                    gesture = coach.LastLineKind == "fail" && shake.IsValid() ? shake : nod;
+                    gestureOutput.SetSourcePlayable(gesture);
+                    gesture.SetTime(0d);
+                    gesture.Play();
                 }
-                else if (nod.GetPlayState() == PlayState.Playing && nod.GetTime() >= nodLength)
+                else if (gesture.GetPlayState() == PlayState.Playing && gesture.GetTime() >= gesture.GetAnimationClip().length)
                 {
-                    nod.SetTime(0d);
-                    nod.Pause();
+                    gesture.SetTime(0d);
+                    gesture.Pause();
                 }
             }
             nodLines = lines;
@@ -108,6 +125,7 @@ namespace BCRoot
 
         void DestroyBeaver()
         {
+            DestroySeatbelt();
             if (nodGraph.IsValid()) nodGraph.Destroy();
             if (portraitCamera) portraitCamera.targetTexture = null;
             if (!portraitTexture) return;

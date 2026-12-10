@@ -63,6 +63,14 @@
   },
   "scenarios": [
     {
+      "id": "tutorial",
+      "unityEnum": "Tutorial",
+      "name": "How to drive",
+      "_tutorial": "Unity port addition: the prototype's warm-up (lines tut_1 to tut_5) as its own scene, opened from the picker. A plain straight street, long enough for the warm-up at 50 km/h.",
+      "lengthMetres": 600,
+      "limitKmh": 50
+    },
+    {
       "id": "stop",
       "unityEnum": "StopSign",
       "name": "Stop sign",

@@ -127,6 +127,7 @@ namespace BCRoot.EditorTools
             foreach (var go in old) Undo.DestroyObjectImmediate(go);
 
             keepOut.Clear();
+            driveways.Clear();
             foreach (Transform child in layout)
             {
                 if (System.Array.IndexOf(NotLandmarks, child.name) >= 0) continue;
@@ -159,9 +160,11 @@ namespace BCRoot.EditorTools
                 BuildMainRoad();
                 BuildCrossStreets();
             }
-            var summary = $"{groupHouses.childCount} houses, {groupTrees.childCount} trees, {groupYards.childCount} yard pieces, " +
+            var tidied = TidyClashes();
+            var summary = $"{tidied} clashing pieces left out, {groupHouses.childCount} houses, {groupTrees.childCount} trees, {groupYards.childCount} yard pieces, " +
                           $"{groupLights.childCount} lights, {groupPoles.childCount} pole parts";
             SortIntoParts();
+            Stylize(root);
 
             foreach (var t in root.GetComponentsInChildren<Transform>())
                 GameObjectUtility.SetStaticEditorFlags(t.gameObject, StaticEditorFlags.BatchingStatic | StaticEditorFlags.ContributeGI);
@@ -255,6 +258,11 @@ namespace BCRoot.EditorTools
                     foreach (var (a, b) in Without(from, to, side == reserved?.side ? reserved.noSidewalk : default))
                         StripAlongZ(side, roadHalf + CurbWidth + Boulevard, SidewalkWidth, CurbHeight, a, b, concrete, "Sidewalk");
                 }
+
+                // Driveways (with a parked car) are decided first, so street trees, lights and poles keep off them.
+                foreach (var (from, to) in MainRoadSpans(Strip + 1f, ClearZone))
+                    for (var z = from; z + LotLength <= to + .01f; z += LotLength)
+                        if (!IsReserved(side, z, z + LotLength)) PlanDriveway(side, z + LotLength * .5f, frontLine);
 
                 var treeX = side * (roadHalf + CurbWidth + Boulevard * .5f);
                 foreach (var (from, to) in MainRoadSpans(Strip + 1f, ClearZone))
@@ -437,8 +445,9 @@ namespace BCRoot.EditorTools
 
         static void StreetTree(Vector3 position)
         {
-            Box("Tree grate", position + new Vector3(0f, CurbHeight + .005f, 0f), new Vector3(1.1f, .01f, 1.1f), wire);
-            Tree(position + new Vector3(0f, CurbHeight, 0f), rng.NextDouble() < .5 ? "tree-large" : "tree-small");
+            // The grate only where the tree stays (it is skipped where it would block a sightline).
+            if (Tree(position + new Vector3(0f, CurbHeight, 0f), rng.NextDouble() < .5 ? "tree-large" : "tree-small"))
+                Box("Tree grate", position + new Vector3(0f, CurbHeight + .005f, 0f), new Vector3(1.1f, .01f, 1.1f), wire);
         }
 
         static string FrontPiece() => PickCity(n => n.StartsWith("building-") && !n.Contains("skyscraper") && !n.StartsWith("building-m") && !n.StartsWith("building-l") && !n.StartsWith("building-n"));
@@ -587,6 +596,17 @@ namespace BCRoot.EditorTools
             }
             for (var z = reserved.from + 3f; z < reserved.to - 2f; z += 9f)
                 Tree(new Vector3(side * (36f + Jitter(4f)), 0f, z + Jitter(2f)), "tree-large");
+
+            // A small play area (the playground's swing set and slide) in the longest stretch of grounds beside the
+            // school building, clear of the entrance gap, set back behind the fence.
+            var schoolFrom = school ? Bounds(school).min.z - 3f : entrance;
+            var schoolTo = school ? Bounds(school).max.z + 3f : entrance;
+            var before = (from: reserved.from + 4f, to: Mathf.Min(schoolFrom, entrance - 6f));
+            var after = (from: Mathf.Max(schoolTo, entrance + 6f), to: reserved.to - 4f);
+            var stretch = before.to - before.from >= after.to - after.from ? before : after;
+            if (stretch.to - stretch.from < 26f) return; // no room
+            var mid = (stretch.from + stretch.to) * .5f;
+            PlayEquipment(side, Mathf.Max(0f, frontLine + 4f - 8.5f), mid - 9f, mid + 6f);
         }
 
         // Park: open lawn (the ground), trees around the edges away from the child's run to the road, a sand patch,
@@ -599,6 +619,42 @@ namespace BCRoot.EditorTools
             foreach (var z in new[] { 44f, 52f, 114f, 121f })
                 Tree(new Vector3(side * (11f + Jitter(3f)), 0f, z + Jitter(1.5f)), RandomTree());
 
+            // The play area's fence: an open rail fence (posts and two rails, so the park and a child can be seen
+            // through it) instead of the scene's solid placeholder walls ("Playground fence" cubes, switched off
+            // here), with the same opening where the child runs out.
+            var fenceX = side * 5.6f;
+            var walls = new List<Bounds>();
+            foreach (Transform t in root.parent)
+                if (t.name == "Playground fence")
+                {
+                    // From the transform (a stretched cube), so re-dressing works after the wall is switched off.
+                    var wall = new Bounds(t.position, t.lossyScale);
+                    walls.Add(wall);
+                    fenceX = wall.center.x;
+                    Undo.RecordObject(t.gameObject, "Open playground fence");
+                    t.gameObject.SetActive(false);
+                }
+            var railPaint = PlaceholderMaterial("Play rail green", new Color(.16f, .42f, .3f));
+            var railGroup = new GameObject("Play area fence (placeholder)").transform;
+            railGroup.SetParent(groupYards, false);
+            foreach (var wall in walls)
+            {
+                var length = wall.max.z - wall.min.z;
+                var posts = Mathf.Max(1, Mathf.RoundToInt(length / 2.5f));
+                for (var i = 0; i <= posts; i++)
+                    Prim(railGroup, PrimitiveType.Cube, "Post", new Vector3(fenceX, .5f, wall.min.z + length * i / posts), new Vector3(.07f, 1f, .07f), Vector3.zero, railPaint);
+                foreach (var y in new[] { .45f, .9f })
+                    Prim(railGroup, PrimitiveType.Cube, "Rail", new Vector3(fenceX, y, wall.center.z), new Vector3(.05f, .05f, length), Vector3.zero, railPaint);
+            }
+
+            // Swings at z 68; sand and slide at the far end of the play area from the child's start.
+            PlayEquipment(side, 0f, 68f, 101f);
+        }
+
+        // A swing set, and a slide on a sand patch, from basic shapes (placeholders until the artist's models arrive).
+        // Distances from the road as in the playground park; `shiftX` moves the set further from the road.
+        static void PlayEquipment(int side, float shiftX, float swingZ, float slideZ)
+        {
             var sand = PlaceholderMaterial("Sand", new Color(.86f, .78f, .58f));
             var red = PlaceholderMaterial("Play red", new Color(.85f, .22f, .18f));
             var yellow = PlaceholderMaterial("Play yellow", new Color(.98f, .78f, .2f));
@@ -606,11 +662,10 @@ namespace BCRoot.EditorTools
             var group = new GameObject("Play equipment (placeholder)").transform;
             group.SetParent(groupYards, false);
 
-            // Sand patch under the slide, at the far end of the play area from the child's start.
-            Prim(group, PrimitiveType.Cube, "Sand", new Vector3(side * 12.5f, .02f, 100f), new Vector3(8f, .04f, 11f), Vector3.zero, sand);
+            Prim(group, PrimitiveType.Cube, "Sand", new Vector3(side * (12.5f + shiftX), .02f, slideZ - 1f), new Vector3(8f, .04f, 11f), Vector3.zero, sand);
 
             // Swing set: two A-frames joined by a top bar, two seats on chains.
-            var swing = new Vector3(side * 14f, 0f, 68f);
+            var swing = new Vector3(side * (14f + shiftX), 0f, swingZ);
             foreach (var dz in new[] { -1.9f, 1.9f })
             foreach (var lean in new[] { -12f, 12f })
                 Prim(group, PrimitiveType.Cylinder, "Swing leg", swing + new Vector3(Mathf.Sin(lean * Mathf.Deg2Rad) * 1.2f, 1.2f, dz),
@@ -624,7 +679,7 @@ namespace BCRoot.EditorTools
             }
 
             // Slide: ladder up to a platform, chute down toward the road side of the sand.
-            var slide = new Vector3(side * 13.5f, 0f, 101f);
+            var slide = new Vector3(side * (13.5f + shiftX), 0f, slideZ);
             foreach (var dz in new[] { -.3f, .3f })
                 Prim(group, PrimitiveType.Cube, "Ladder rail", slide + new Vector3(side * -.9f, .9f, dz), new Vector3(.06f, 1.8f, .06f), Vector3.zero, steel);
             for (var y = .3f; y < 1.7f; y += .35f)
@@ -665,16 +720,62 @@ namespace BCRoot.EditorTools
         // One front lot: house set back from the sidewalk, a path to the door, sometimes a low hedge along the front.
         static void FrontLot(int side, float along, float frontLine)
         {
-            var setback = MinSetback + (float)rng.NextDouble() * (MaxSetback - MinSetback);
+            var hasDriveway = driveways.TryGetValue(LotKey(side, along), out var driveOffset);
+            // A lot with a driveway sets the house back further, so a parked car fits clear of porches and overhangs.
+            var setback = hasDriveway ? DrivewaySetback : MinSetback + (float)rng.NextDouble() * (MaxSetback - MinSetback);
             if (!House(side, along, frontLine + setback, faceAlongX: true)) return;
+            if (hasDriveway) BuildDriveway(side, along + driveOffset, frontLine, setback);
             if (InExtension(along)) return; // run-in / run-out: houses only, no yard details
             for (var x = frontLine + 1.4f; x < frontLine + setback; x += 2.8f)
                 Yard("Suburban/path-long", new Vector3(side * x, 0f, along), 90f);
-            if (rng.NextDouble() < HedgeChance)
+            if (!hasDriveway && rng.NextDouble() < HedgeChance)
                 foreach (var dz in new[] { -3.5f, 3.5f })
                     Yard("Suburban/planter", new Vector3(side * (frontLine + .8f), 0f, along + dz), 90f);
-            if (rng.NextDouble() < FrontYardTreeChance) // off to one side of the path, in front of the house
-                Tree(new Vector3(side * (frontLine + setback * .5f), 0f, along + (rng.NextDouble() < .5 ? -3.6f : 3.6f)), RandomTree());
+            if (rng.NextDouble() < FrontYardTreeChance) // off to one side of the path, away from any driveway
+            {
+                var dz = hasDriveway ? -Mathf.Sign(driveOffset) * 3.6f : rng.NextDouble() < .5 ? -3.6f : 3.6f;
+                Tree(new Vector3(side * (frontLine + setback * .5f), 0f, along + dz), RandomTree());
+            }
+        }
+
+        // ---------- driveways with parked cars ----------
+        // About a third of front lots: a concrete driveway from the curb to the house, beside the path, with a Kenney
+        // car (Resources/Traffic, as the oncoming traffic) parked nose to the house. Planned before street trees,
+        // lights and poles, which keep off it (a keep-out box). Never next to a scenario landmark.
+
+        const float DrivewayChance = .33f, DrivewayWidth = 3f, DrivewayOffset = 3.4f, DrivewaySetback = 8f;
+        static readonly Dictionary<long, float> driveways = new();
+        static readonly string[] ParkedCars = { "sedan", "sedan", "suv", "suv", "hatchback-sports", "van", "suv-luxury", "sedan-sports" };
+
+        static long LotKey(int side, float along) => side * 1000000L + Mathf.RoundToInt(along * 10f);
+
+        static void PlanDriveway(int side, float along, float frontLine)
+        {
+            if (rng.NextDouble() >= DrivewayChance) return;
+            var offset = rng.NextDouble() < .5 ? -DrivewayOffset : DrivewayOffset;
+            var box = new Bounds(new Vector3(side * (roadHalf + frontLine + DrivewaySetback - .2f) * .5f, 1f, along + offset),
+                new Vector3(frontLine + DrivewaySetback - .2f - roadHalf, 2f, DrivewayWidth));
+            foreach (var k in keepOut)
+                if (box.max.x > k.min.x && box.min.x < k.max.x && box.max.z > k.min.z && box.min.z < k.max.z) return;
+            foreach (var c in crosses)
+                if (box.max.z > c.zMin - ClearZone && box.min.z < c.zMax + 2f) return;
+            driveways[LotKey(side, along)] = offset;
+            keepOut.Add(box);
+        }
+
+        static void BuildDriveway(int side, float z, float frontLine, float setback)
+        {
+            var from = roadHalf + CurbWidth;
+            var to = frontLine + setback;
+            Box("Driveway", new Vector3(side * (from + to) * .5f, CurbHeight * .5f - .04f, z), new Vector3(to - from, CurbHeight + .1f, DrivewayWidth), concrete);
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/DrivingPractice/Resources/Traffic/" + ParkedCars[rng.Next(ParkedCars.Length)] + ".fbx");
+            if (!model) return;
+            var car = (GameObject)PrefabUtility.InstantiatePrefab(model, groupYards);
+            car.name = "Parked " + model.name;
+            car.transform.localScale = new Vector3(1.25f, 1.15f, 1.75f); // as the traffic cars: Kenney cars are toy-proportioned
+            car.transform.localRotation = Quaternion.Euler(0f, side > 0 ? 90f : -90f, 0f); // nose to the house
+            // Rear about 0.6 m in from the sidewalk: the car (about 4.5 m long) ends some 2.5 m short of the house front.
+            car.transform.localPosition = new Vector3(side * (frontLine + 2.85f), CurbHeight + .01f, z + Jitter(.15f));
         }
 
         // The run-in and run-out are mostly hidden in sessions (only the first scene's run-in and the last scene's
@@ -819,7 +920,8 @@ namespace BCRoot.EditorTools
             if (BlocksSightline(Bounds(go.transform))) Object.DestroyImmediate(go);
         }
 
-        static void Tree(Vector3 position, string name)
+        // Returns the tree, or null when it was left out (it would block a scenario sightline).
+        static GameObject Tree(Vector3 position, string name)
         {
             var go = Spawn(Model("Suburban/" + name), groupTrees);
             go.transform.localPosition = position;
@@ -828,8 +930,71 @@ namespace BCRoot.EditorTools
             var s = Mathf.Lerp(TreeMinScale, TreeMaxScale, (float)rng.NextDouble());
             var w = s * (.85f + (float)rng.NextDouble() * .35f);
             go.transform.localScale = new Vector3(w, s, w);
-            if (BlocksSightline(Bounds(go.transform))) Object.DestroyImmediate(go);
+            // A mix of greens (about two in five the model's own colour), all with the wind sway shader.
+            var tint = treeTints[rng.Next(treeTints.Length)];
+            foreach (var r in go.GetComponentsInChildren<Renderer>()) r.sharedMaterial = tint;
+            if (!BlocksSightline(Bounds(go.transform))) return go;
+            Object.DestroyImmediate(go);
+            return null;
         }
+
+        // ---------- final tidy: clashes between independently placed pieces ----------
+        // Runs after everything is placed (and uses no randomness, so the rest of the street keeps its layout):
+        // - a tree whose crown is mostly inside a house goes;
+        // - a tree within 3.5 m of a street light goes (the light stays: lights follow a regular spacing);
+        // - a café parasol whose canopy reaches into a tree's crown goes;
+        // - a tree grate left without its tree goes.
+        const float LightTreeGap = 3.5f, ParasolTreeGap = 2.6f;
+
+        static int TidyClashes()
+        {
+            var removed = 0;
+            var houses = new List<Bounds>();
+            foreach (Transform h in groupHouses) houses.Add(Bounds(h));
+            var lights = new List<Vector3>();
+            foreach (Transform l in groupLights) lights.Add(l.position);
+
+            var trees = new List<Transform>();
+            foreach (Transform t in groupTrees) trees.Add(t);
+            foreach (var tree in trees)
+            {
+                var crown = Bounds(tree);
+                var trunk = tree.position;
+                var drop = false;
+                foreach (var house in houses)
+                    if (FlatOverlap(crown, house) > .35f * crown.size.x * crown.size.z) { drop = true; break; }
+                if (!drop)
+                    foreach (var light in lights)
+                        if (FlatDistance(trunk, light) < LightTreeGap) { drop = true; break; }
+                if (!drop) continue;
+                Object.DestroyImmediate(tree.gameObject);
+                removed++;
+            }
+
+            var standing = new List<Vector3>();
+            foreach (Transform t in groupTrees) standing.Add(t.position);
+            var yardPieces = new List<Transform>();
+            foreach (Transform y in groupYards) yardPieces.Add(y); // parasols
+            foreach (Transform s in groupStrips) yardPieces.Add(s); // tree grates
+            foreach (var piece in yardPieces)
+            {
+                var parasol = piece.name.Contains("parasol");
+                var grate = piece.name == "Tree grate";
+                if (!parasol && !grate) continue;
+                var near = float.MaxValue;
+                foreach (var t in standing) near = Mathf.Min(near, FlatDistance(piece.position, t));
+                if (parasol ? near >= ParasolTreeGap : near < .3f) continue;
+                Object.DestroyImmediate(piece.gameObject);
+                removed++;
+            }
+            return removed;
+        }
+
+        static float FlatDistance(Vector3 a, Vector3 b) => Vector2.Distance(new Vector2(a.x, a.z), new Vector2(b.x, b.z));
+
+        static float FlatOverlap(Bounds a, Bounds b) =>
+            Mathf.Max(0f, Mathf.Min(a.max.x, b.max.x) - Mathf.Max(a.min.x, b.min.x)) *
+            Mathf.Max(0f, Mathf.Min(a.max.z, b.max.z) - Mathf.Max(a.min.z, b.min.z));
 
         // Kenney's curved light reaches 2.6 m along its local -z: yaw turns that arm over the road.
         static void Light(Vector3 position, float yaw)
@@ -912,6 +1077,73 @@ namespace BCRoot.EditorTools
             return model;
         }
 
+        static Material[] treeTints;
+
+        // A tree material: the model's palette with a colour tint, soft lighting and wind sway
+        // (Art/Suburban/Stylized.shader), saved under Art/Suburban/Materials (created once, then reused).
+        static Material TintedMaterial(string name, Material source, Color tint)
+        {
+            var path = Art + "Suburban/Materials/" + name + ".mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat) return mat;
+            mat = new Material(Shader.Find("BCRoot/Stylized")) { name = name };
+            mat.SetTexture("_BaseMap", source.GetTexture("_BaseMap"));
+            mat.SetColor("_BaseColor", tint);
+            mat.SetFloat("_Sway", .14f);
+            AssetDatabase.CreateAsset(mat, path);
+            return mat;
+        }
+
+        // ---------- soft stylized lighting ----------
+        // Every textured URP Lit material in the dressed street (the Kenney models' own palettes, the house palettes,
+        // the city buildings' palette) is swapped for a copy using Art/Suburban/Stylized.shader: softer sun falloff and
+        // a faint rim. Copies are shared: one per model kit palette (by texture), one per material asset otherwise.
+        // The car kit's copy lives in Resources/Traffic, where the oncoming traffic loads it too. Untextured
+        // placeholder materials (play equipment, gravel, the amber lines) stay as they are.
+
+        static readonly Dictionary<Material, Material> stylized = new();
+
+        internal static void Stylize(Transform street)
+        {
+            var shader = Shader.Find("BCRoot/Stylized");
+            var lit = Shader.Find("Universal Render Pipeline/Lit");
+            foreach (var r in street.GetComponentsInChildren<Renderer>(true))
+            {
+                var materials = r.sharedMaterials;
+                var changed = false;
+                for (var i = 0; i < materials.Length; i++)
+                {
+                    var source = materials[i];
+                    if (!source || source.shader != lit || !source.GetTexture("_BaseMap")) continue;
+                    if (!stylized.TryGetValue(source, out var copy) || !copy)
+                        stylized[source] = copy = StylizedCopy(source, shader);
+                    materials[i] = copy;
+                    changed = true;
+                }
+                if (changed) r.sharedMaterials = materials;
+            }
+        }
+
+        static Material StylizedCopy(Material source, Shader shader)
+        {
+            var texture = source.GetTexture("_BaseMap");
+            var texturePath = AssetDatabase.GetAssetPath(texture);
+            var embedded = AssetDatabase.GetAssetPath(source).EndsWith(".fbx", System.StringComparison.OrdinalIgnoreCase);
+            string path;
+            if (texturePath.Contains("/Resources/Traffic/")) path = "Assets/DrivingPractice/Resources/Traffic/Stylized_Cars.mat";
+            else if (embedded) path = Art + "Suburban/Materials/Stylized_" + System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(texturePath))) + ".mat";
+            else path = Art + "Suburban/Materials/Stylized_" + source.name + ".mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat) return mat;
+            mat = new Material(shader) { name = System.IO.Path.GetFileNameWithoutExtension(path) };
+            mat.SetTexture("_BaseMap", texture);
+            mat.SetTextureScale("_BaseMap", source.GetTextureScale("_BaseMap"));
+            mat.SetTextureOffset("_BaseMap", source.GetTextureOffset("_BaseMap"));
+            mat.SetColor("_BaseColor", source.GetColor("_BaseColor"));
+            AssetDatabase.CreateAsset(mat, path);
+            return mat;
+        }
+
         static void LoadAssets()
         {
             concrete = AssetDatabase.LoadAssetAtPath<Material>("Assets/Scenes/Scenarios/Materials/sidewalk.mat");
@@ -926,6 +1158,18 @@ namespace BCRoot.EditorTools
             };
 
             LoadCityPieces();
+
+            // Tree tints (multiply the Kenney palette): the model's own colour (twice as likely), deep green, dark
+            // evergreen, olive.
+            var treeBase = Model("Suburban/tree-large").GetComponentInChildren<Renderer>().sharedMaterial;
+            var treeDefault = TintedMaterial("Tree_Default", treeBase, Color.white);
+            treeTints = new[]
+            {
+                treeDefault, treeDefault,
+                TintedMaterial("Tree_DeepGreen", treeBase, new Color(.72f, .88f, .76f)),
+                TintedMaterial("Tree_Evergreen", treeBase, new Color(.5f, .7f, .6f)),
+                TintedMaterial("Tree_Olive", treeBase, new Color(1f, 1f, .7f))
+            };
 
             // Houses that fit an 11 m lot with a gap to the neighbours (width = model x, along the street when facing it).
             houses.Clear();

@@ -7,7 +7,7 @@ namespace BCRoot
     // On-screen pedals, bottom right: red brake (Slower, wide and flat) and green accelerator (Faster, tall and narrow),
     // side by side so one thumb rocks between them. Grip ridges make them read as pedals. The brake fills amber while
     // the car is still slowing (tapping again then is a rear-end), as in the prototype. After a fail or a pass the
-    // accelerator becomes the Retry / New session button. Drawn on a screen canvas; input is read by
+    // pedals hide; the result card has its own Retry button (DrivingPractice.Cards.cs). Drawn on a screen canvas; input is read by
     // MobileDrivingControls from the same rectangles. Not shown in a headset, where the controller buttons are used.
     public sealed partial class DrivingPractice
     {
@@ -17,8 +17,6 @@ namespace BCRoot
         Canvas pedalCanvas;
         RectTransform brakePedal, gasPedal, aheadButton, slowingFill;
         Image brakeImage, gasImage, brakeRim;
-        TextMeshProUGUI gasLabel;
-        GameObject gasRidges;
         Sprite roundedSprite;
         Texture2D roundedTexture;
         float brakePress, gasPress, slowFromSpeed;
@@ -46,8 +44,8 @@ namespace BCRoot
             PedalLabel(brakePedal, dmBold, "Slower");
 
             gasPedal = PedalPanel(canvasObject.transform, "Faster pedal", GasGreen, out gasImage);
-            gasRidges = Ridges(gasPedal, 5);
-            gasLabel = PedalLabel(gasPedal, dmBold, "Faster");
+            Ridges(gasPedal, 5);
+            PedalLabel(gasPedal, dmBold, "Faster");
 
             aheadButton = PedalPanel(canvasObject.transform, "Ahead button", new Color(.07f, .12f, .16f, .85f), out _);
             var aheadLabel = PedalLabel(aheadButton, dmBold, "Ahead").rectTransform;
@@ -136,15 +134,13 @@ namespace BCRoot
             Place(gasPedal, faster, gasPress > 0f ? .93f : 1f);
             Place(aheadButton, ahead, 1f);
 
-            // After a fail or a pass the brake hides and the accelerator becomes Retry (or New session).
+            // After a fail or a pass the pedals hide: the result card has the Retry button.
             brakePedal.gameObject.SetActive(driving);
+            gasPedal.gameObject.SetActive(driving);
             aheadButton.gameObject.SetActive(driving);
-            gasRidges.SetActive(driving);
-            gasLabel.text = driving ? "Faster" : completedSessionScenario ? "New session" : "Retry";
-            gasLabel.rectTransform.anchorMax = new Vector2(.92f, driving ? .34f : .9f);
 
             // A card is up: taps only close it, so the pedals dim.
-            var alpha = coach.Paused ? .45f : 1f;
+            var alpha = coach.Paused || coachMenuOpen ? .45f : 1f;
             brakeImage.color = new Color(BrakeRed.r, BrakeRed.g, BrakeRed.b, alpha);
             gasImage.color = new Color(GasGreen.r, GasGreen.g, GasGreen.b, alpha);
 
@@ -161,7 +157,7 @@ namespace BCRoot
         }
 
         // A white rounded rectangle (9-sliced), so panels get soft corners without any art asset.
-        static Sprite RoundedSprite(out Texture2D texture)
+        internal static Sprite RoundedSprite(out Texture2D texture)
         {
             const int size = 64, radius = 22;
             texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };

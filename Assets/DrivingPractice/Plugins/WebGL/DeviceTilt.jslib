@@ -55,7 +55,15 @@ mergeInto(LibraryManager.library, {
       document.addEventListener('click', ask);
     } else listen();
 
-    if (!(navigator.maxTouchPoints > 0)) return; // the rest is for phones
+    // iPhone (iOS 17+): play sound as media, so the ringer (silent) switch doesn't mute the beaver.
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+
+    // The rest is for phones and tablets: a touch-first screen and no mouse or trackpad (touchscreen laptops have one).
+    // Phones with a stylus (Galaxy S Ultra / Note) also report a fine pointer, so a phone-sized touch screen counts too.
+    var mm = window.matchMedia ? function (q) { return matchMedia(q).matches; } : function () { return false; };
+    var phoneSized = Math.max(screen.width, screen.height) <= 1100;
+    var phone = mm('(pointer: coarse)') && (!mm('(any-pointer: fine)') || phoneSized);
+    if (!phone) return;
 
     function button(text, css) {
       var b = document.createElement('button');
@@ -84,22 +92,73 @@ mergeInto(LibraryManager.library, {
       return;
     }
 
+    // Own page, held upright while driving (the scenario picker is upright; iPhones can't be locked to landscape), so
+    // ask to turn the phone. DeviceTiltNeedLandscape says which screen is up.
+    var rotate = document.createElement('div');
+    rotate.style.cssText = 'position:fixed;inset:0;z-index:10000;display:none;flex-direction:column;align-items:center;' +
+      'justify-content:center;gap:14px;background:#13233a;font-family:sans-serif;color:#fff;text-align:center';
+    // Kazama's illustration (Assets/StreamingAssets/rotate.png, copied next to the build).
+    var phoneIcon = document.createElement('img');
+    phoneIcon.src = 'StreamingAssets/rotate.png';
+    phoneIcon.alt = '';
+    phoneIcon.style.cssText = 'width:min(46vw,260px);height:auto';
+    var rotateText = document.createElement('div');
+    rotateText.textContent = 'Turn your phone sideways to drive';
+    rotateText.style.cssText = 'font:600 20px sans-serif;max-width:80%';
+    rotate.appendChild(phoneIcon); rotate.appendChild(rotateText);
+    document.body.appendChild(rotate);
+    function checkRotate() { rotate.style.display = window.bcNeedLandscape && window.innerHeight > window.innerWidth ? 'flex' : 'none'; }
+    function lockOrientation() {
+      if (!document.fullscreenElement || !screen.orientation) return;
+      if (window.bcNeedLandscape) { if (screen.orientation.lock) screen.orientation.lock('landscape').catch(function () {}); }
+      else if (screen.orientation.unlock) screen.orientation.unlock();
+    }
+    var showFullButton = function () {};
+    window.bcScreenRefresh = function () { checkRotate(); lockOrientation(); showFullButton(); };
+    window.addEventListener('resize', checkRotate);
+    window.addEventListener('orientationchange', checkRotate);
+    checkRotate();
+
     // Own page: fullscreen (and landscape lock where allowed). Browsers only allow it from a tap, so the first tap
-    // anywhere goes fullscreen; a button (top left) brings it back after leaving fullscreen.
+    // anywhere goes fullscreen; a button (top left, while driving: it would cover the picker's title) brings it back.
     if (!document.fullscreenEnabled) return; // iPhone Safari: no page fullscreen
     function goFullscreen() {
       if (document.fullscreenElement) return;
-      document.documentElement.requestFullscreen().then(function () {
-        if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(function () {});
-      }).catch(function () {});
+      document.documentElement.requestFullscreen().then(lockOrientation).catch(function () {});
     }
     var firstTap = function () { document.removeEventListener('touchend', firstTap); goFullscreen(); };
     document.addEventListener('touchend', firstTap);
     var full = button('Fullscreen', 'position:fixed;left:12px;top:12px;z-index:9999;padding:10px 16px;font:600 15px sans-serif;' +
       'color:#fff;background:rgba(18,30,40,.8);border:0;border-radius:18px');
     full.onclick = goFullscreen;
-    document.addEventListener('fullscreenchange', function () { full.style.display = document.fullscreenElement ? 'none' : ''; });
+    showFullButton = function () { full.style.display = document.fullscreenElement || !window.bcNeedLandscape ? 'none' : ''; };
+    document.addEventListener('fullscreenchange', showFullButton);
+    showFullButton();
     document.body.appendChild(full);
+  },
+  // 1 while driving (landscape only), 0 on the scenario picker (upright is fine).
+  DeviceTiltNeedLandscape: function (need) {
+    window.bcNeedLandscape = need;
+    if (window.bcScreenRefresh) window.bcScreenRefresh();
+  },
+  // Opens url in a new tab on the release of the current tap (WebScreen.OpenLink, called on the press): browsers
+  // block new tabs outside a tap. Gives up after 1.5 s so a stray later tap never opens it.
+  DeviceTiltOpenOnRelease: function (urlPtr) {
+    var url = UTF8ToString(urlPtr), done = false, timer = 0;
+    function cleanup() {
+      done = true;
+      clearTimeout(timer);
+      document.removeEventListener('pointerup', open, true);
+      document.removeEventListener('touchend', open, true);
+    }
+    function open() {
+      if (done) return;
+      cleanup();
+      window.open(url, '_blank', 'noopener');
+    }
+    document.addEventListener('pointerup', open, true);
+    document.addEventListener('touchend', open, true);
+    timer = setTimeout(cleanup, 1500);
   },
   DeviceTiltHasData: function () { var t = window.bcTilt; return t && (t.hasO || t.hasM) ? 1 : 0; },
   DeviceTiltHeading: function () { var t = window.bcTilt; return !t ? 0 : t.hasO ? t.oHeading : t.heading; },
